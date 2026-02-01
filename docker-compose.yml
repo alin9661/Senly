@@ -21,6 +21,7 @@ services:
       - PINECONE_INDEX=${PINECONE_INDEX:-senly-documents}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - UPLOAD_DIR=/app/uploads
+      - CHECKPOINT_DB_URL=postgresql://senly:senly@postgres:5432/senly
     volumes:
       - ./backend/app:/app/app
       - ./backend/uploads:/app/uploads
