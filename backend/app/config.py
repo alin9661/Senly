@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     sec_edgar_user_agent: str = "Senly/1.0 (contact@senly.app)"
     scheduler_enabled: bool = True
 
+    # LangGraph agent
+    checkpoint_db_url: str = "postgresql://senly:senly@localhost:5432/senly"
+    agent_max_retrieval_attempts: int = 2
+    agent_hitl_enabled: bool = True
+
     model_config = {"env_file": ".env"}
 
 

@@ -19,4 +19,9 @@ dependencies = [
     "uvicorn[standard]>=0.34.0",
     "massive>=2.1.0",
     "apscheduler>=3.10",
+    "langchain-core>=0.3",
+    "langchain-google-genai>=2.1",
+    "langgraph>=0.4",
+    "langgraph-checkpoint-postgres>=2.0",
+    "psycopg[binary]>=3.2",
 ]
