@@ -1,19 +1,18 @@
 import logging
 
-from google import genai
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-_client = None
 
-
-def _get_client():
-    global _client
-    if _client is None:
-        _client = genai.Client(api_key=settings.gemini_api_key)
-    return _client
+def _get_model() -> ChatGoogleGenerativeAI:
+    return ChatGoogleGenerativeAI(
+        model="gemini-2.0-flash",
+        google_api_key=settings.gemini_api_key,
+    )
 
 
 SYNTHESIS_PROMPT = """You are a research intelligence assistant for a hedge fund. Based on the provided context, answer the user's question with precision and clarity.
@@ -39,7 +38,7 @@ async def synthesize_answer(query: str, sources: list[dict]) -> str:
         return "AI synthesis unavailable — no Gemini API key configured."
 
     try:
-        client = _get_client()
+        model = _get_model()
 
         sources_text = ""
         for i, source in enumerate(sources, 1):
@@ -47,12 +46,12 @@ async def synthesize_answer(query: str, sources: list[dict]) -> str:
 
         prompt = SYNTHESIS_PROMPT.format(sources=sources_text, query=query)
 
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=prompt,
-        )
+        response = await model.ainvoke([
+            SystemMessage(content="You are a research intelligence assistant for a hedge fund."),
+            HumanMessage(content=prompt),
+        ])
 
-        return response.text
+        return response.content
 
     except Exception as e:
         logger.error(f"Synthesis error: {e}")
@@ -65,17 +64,19 @@ async def generate_summary(text: str) -> str | None:
         return None
 
     try:
-        client = _get_client()
+        model = _get_model()
 
         max_chars = 20000
         truncated = text[:max_chars] if len(text) > max_chars else text
 
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=f"Summarize the following document in 2-3 concise paragraphs, focusing on key entities, relationships, and findings:\n\n{truncated}",
-        )
+        response = await model.ainvoke([
+            HumanMessage(
+                content=f"Summarize the following document in 2-3 concise paragraphs, "
+                f"focusing on key entities, relationships, and findings:\n\n{truncated}"
+            ),
+        ])
 
-        return response.text
+        return response.content
 
     except Exception as e:
         logger.error(f"Summary generation error: {e}")

@@ -1,20 +1,12 @@
 import json
 import logging
 
-from google import genai
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
-
-_client = None
-
-
-def _get_client():
-    global _client
-    if _client is None:
-        _client = genai.Client(api_key=settings.gemini_api_key)
-    return _client
 
 
 EXTRACTION_PROMPT = """Analyze the following document and extract all entities and relationships.
@@ -49,27 +41,34 @@ Document text:
 """
 
 
+def _get_model() -> ChatGoogleGenerativeAI:
+    return ChatGoogleGenerativeAI(
+        model="gemini-2.0-flash",
+        google_api_key=settings.gemini_api_key,
+    )
+
+
 async def extract_entities_and_relationships(text: str) -> dict:
     """Extract entities and relationships from text using Gemini."""
     if not settings.gemini_api_key:
         return {"entities": [], "relationships": []}
 
     try:
-        client = _get_client()
+        model = _get_model()
 
         # Truncate if too long (Gemini context limit)
         max_chars = 30000
         truncated = text[:max_chars] if len(text) > max_chars else text
 
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=EXTRACTION_PROMPT + truncated,
-            config={
-                "response_mime_type": "application/json",
-            },
+        response = await model.ainvoke(
+            [
+                SystemMessage(content="You are an entity and relationship extraction system. Always respond with valid JSON."),
+                HumanMessage(content=EXTRACTION_PROMPT + truncated),
+            ],
+            generation_config={"response_mime_type": "application/json"},
         )
 
-        result = json.loads(response.text)
+        result = json.loads(response.content)
         return result
 
     except Exception as e:
