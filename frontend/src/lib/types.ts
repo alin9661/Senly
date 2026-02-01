@@ -121,3 +121,41 @@ export interface DashboardStats {
   total_entities: number;
   total_relationships: number;
 }
+
+// Agent / Chat types
+export interface ChatResponse {
+  thread_id: string;
+  status: "completed" | "awaiting_review" | "error";
+  answer: string | null;
+  draft_answer: string | null;
+  sources: ChatSource[];
+  entities_found: Record<string, unknown>[];
+  tools_used: string[];
+  confidence: number | null;
+}
+
+export interface ChatSource {
+  index: number;
+  title: string;
+  content: string;
+  score: number;
+}
+
+export interface ReviewResponse {
+  thread_id: string;
+  status: "completed" | "rejected";
+  final_answer: string | null;
+  sources: ChatSource[];
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  status?: "pending" | "awaiting_review" | "completed";
+  draft_answer?: string;
+  sources?: ChatSource[];
+  tools_used?: string[];
+  confidence?: number | null;
+  timestamp: string;
+}

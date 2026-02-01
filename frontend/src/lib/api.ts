@@ -130,3 +130,37 @@ export async function getDashboardQuality() {
     entities_with_description: number;
   }>("/dashboard/quality");
 }
+
+// Agent Chat
+export async function sendChatMessage(message: string, threadId?: string) {
+  return fetchAPI<import("./types").ChatResponse>("/agent/chat", {
+    method: "POST",
+    body: JSON.stringify({ message, thread_id: threadId }),
+  });
+}
+
+export async function resumeChat(
+  threadId: string,
+  approved: boolean,
+  editedAnswer?: string,
+  feedback?: string
+) {
+  return fetchAPI<import("./types").ReviewResponse>(
+    `/agent/chat/${threadId}/resume`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        approved,
+        edited_answer: editedAnswer,
+        feedback,
+      }),
+    }
+  );
+}
+
+export async function getChatHistory(threadId: string) {
+  return fetchAPI<{
+    thread_id: string;
+    messages: { role: string; content: string; metadata: Record<string, unknown> }[];
+  }>(`/agent/chat/${threadId}/history`);
+}
