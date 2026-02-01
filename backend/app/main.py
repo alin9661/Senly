@@ -3,15 +3,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import documents, entities, relationships, search, graph, dashboard, sources
+from app.routers import documents, entities, relationships, search, graph, dashboard, sources, agent
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.agent.checkpointer import setup_checkpointer, cleanup_checkpointer
     from app.services.scheduler import start_scheduler, shutdown_scheduler
+    await setup_checkpointer()
     await start_scheduler()
     yield
     await shutdown_scheduler()
+    await cleanup_checkpointer()
 
 
 app = FastAPI(
@@ -35,6 +38,7 @@ app.include_router(search.router, prefix="/api/v1/search", tags=["search"])
 app.include_router(graph.router, prefix="/api/v1/graph", tags=["graph"])
 app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["dashboard"])
 app.include_router(sources.router, prefix="/api/v1/sources", tags=["sources"])
+app.include_router(agent.router, prefix="/api/v1/agent", tags=["agent"])
 
 
 @app.get("/api/health")
