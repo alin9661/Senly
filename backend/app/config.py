@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://senly:senly@localhost:5432/senly"
     pinecone_api_key: str = ""
     pinecone_index: str = "senly-documents"
+    pinecone_host: str = ""
     gemini_api_key: str = ""
     upload_dir: str = "./uploads"
     log_level: str = "INFO"

@@ -12,8 +12,7 @@ from app.models.entity import Entity, EntityType
 from app.models.entity_mention import EntityMention
 from app.models.relationship import Relationship
 from app.services.entity_extraction import extract_entities_and_relationships
-from app.services.embedding import generate_embedding
-from app.services.pinecone_service import upsert_vectors
+from app.services.pinecone_service import upsert_records
 from app.sources.base import FetchedItem
 from app.utils.pdf_parser import extract_text_from_pdf
 from app.utils.text_chunker import chunk_text
@@ -154,15 +153,20 @@ async def _process_document_text(
     doc: Document, raw_text: str, file_type: str, db: AsyncSession
 ) -> Document:
     """Shared core: chunking -> embedding -> Pinecone -> entity extraction -> summary."""
+    if not raw_text or not raw_text.strip():
+        doc.status = DocumentStatus.FAILED
+        doc.metadata_ = {**(doc.metadata_ or {}), "error": "No text content extracted"}
+        await db.commit()
+        return doc
+
     doc.raw_text = raw_text
     doc.word_count = len(raw_text.split())
 
     # Chunk text
     chunks = chunk_text(raw_text, chunk_size=500, overlap=50)
 
-    # Process chunks: embed and store
-    chunk_records = []
-    vectors_to_upsert = []
+    # Process chunks and store in Pinecone (integrated embeddings)
+    pinecone_records = []
 
     for i, (chunk_content, start_char, end_char) in enumerate(chunks):
         chunk_id = str(uuid.uuid4())
@@ -176,26 +180,20 @@ async def _process_document_text(
             pinecone_id=chunk_id,
         )
         db.add(chunk_record)
-        chunk_records.append(chunk_record)
 
-        embedding = await generate_embedding(chunk_content)
-        if embedding:
-            vectors_to_upsert.append({
-                "id": chunk_id,
-                "values": embedding,
-                "metadata": {
-                    "document_id": str(doc.id),
-                    "chunk_id": chunk_id,
-                    "chunk_index": i,
-                    "document_title": doc.title,
-                    "file_type": file_type,
-                    "word_count": len(chunk_content.split()),
-                },
-            })
+        pinecone_records.append({
+            "_id": chunk_id,
+            "chunk_text": chunk_content,
+            "document_id": str(doc.id),
+            "chunk_index": i,
+            "document_title": doc.title,
+            "file_type": file_type,
+            "word_count": len(chunk_content.split()),
+        })
 
-    # Upsert to Pinecone
-    if vectors_to_upsert:
-        await upsert_vectors(vectors_to_upsert)
+    # Upsert to Pinecone (auto-embedded)
+    if pinecone_records:
+        await upsert_records(pinecone_records)
 
     # Extract entities and relationships
     extraction = await extract_entities_and_relationships(raw_text)
