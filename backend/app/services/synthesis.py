@@ -1,8 +1,10 @@
-import json
+import logging
 
 from google import genai
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 _client = None
 
@@ -53,6 +55,7 @@ async def synthesize_answer(query: str, sources: list[dict]) -> str:
         return response.text
 
     except Exception as e:
+        logger.error(f"Synthesis error: {e}")
         return f"Synthesis error: {e}"
 
 
@@ -75,4 +78,5 @@ async def generate_summary(text: str) -> str | None:
         return response.text
 
     except Exception as e:
+        logger.error(f"Summary generation error: {e}")
         return f"Summary generation error: {e}"

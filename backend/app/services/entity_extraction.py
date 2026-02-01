@@ -1,8 +1,11 @@
 import json
+import logging
 
 from google import genai
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 _client = None
 
@@ -70,5 +73,5 @@ async def extract_entities_and_relationships(text: str) -> dict:
         return result
 
     except Exception as e:
-        print(f"Entity extraction error: {e}")
+        logger.error(f"Entity extraction error: {e}")
         return {"entities": [], "relationships": []}
