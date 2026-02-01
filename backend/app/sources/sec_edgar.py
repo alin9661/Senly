@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from datetime import datetime
 
 import httpx
@@ -61,8 +62,35 @@ class SECEdgarSource(DataSource):
             items = []
             for hit in hits[:limit]:
                 source = hit.get("_source", {})
-                accession = source.get("file_num", hit.get("_id", ""))
-                filing_url = source.get("file_url", "")
+                hit_id = hit.get("_id", "")
+
+                # Extract accession number and CIK from EFTS response
+                accession = source.get("adsh", "")
+                ciks = source.get("ciks", [])
+                cik = ciks[0] if ciks else ""
+
+                if not accession or not cik:
+                    logger.warning(f"Missing accession or CIK in EFTS hit: {hit_id}")
+                    continue
+
+                # Extract filename from _id (format: "accession:filename")
+                filename = ""
+                if ":" in hit_id:
+                    filename = hit_id.split(":", 1)[1]
+
+                # Build the filing document URL
+                accession_no_dashes = accession.replace("-", "")
+                if filename:
+                    filing_url = f"{self.ARCHIVES_URL}/{cik}/{accession_no_dashes}/{filename}"
+                else:
+                    # Fallback: fetch the filing index to find the primary document
+                    filing_url = await self._resolve_primary_doc_url(
+                        client, cik, accession, accession_no_dashes
+                    )
+
+                if not filing_url:
+                    logger.warning(f"Could not resolve filing URL for {accession}")
+                    continue
 
                 # Download the filing text
                 text = await self._download_filing(client, filing_url)
@@ -70,8 +98,11 @@ class SECEdgarSource(DataSource):
                     continue
 
                 display_names = source.get("display_names", ["Unknown"])
-                form_type = source.get("form_type", "")
-                title = f"{display_names[0]} - {form_type}" if display_names else form_type
+                form_type = source.get("root_form", source.get("file_type", ""))
+                company_name = display_names[0] if display_names else "Unknown"
+                # Strip CIK suffix from display name (e.g. "Apple Inc (CIK 0000320193)")
+                company_name = re.sub(r"\s*\(CIK\s+\d+\)", "", company_name).strip()
+                title = f"{company_name} - {form_type}" if company_name else form_type
 
                 items.append(FetchedItem(
                     external_id=f"sec:{accession}",
@@ -79,12 +110,13 @@ class SECEdgarSource(DataSource):
                     raw_text=text,
                     source_url=filing_url,
                     source_type=self.source_type,
-                    published_at=_parse_date(source.get("period_of_report")),
+                    published_at=_parse_date(source.get("file_date")),
                     metadata={
                         "form_type": form_type,
-                        "cik": source.get("cik"),
-                        "company_name": display_names[0] if display_names else None,
+                        "cik": cik,
+                        "company_name": company_name,
                         "filing_date": source.get("file_date"),
+                        "accession": accession,
                     },
                 ))
 
@@ -93,6 +125,37 @@ class SECEdgarSource(DataSource):
     async def fetch_by_entity(self, entity_name: str, **params) -> list[FetchedItem]:
         """Fetch filings related to a specific company."""
         return await self.fetch(query=entity_name, **params)
+
+    async def _resolve_primary_doc_url(
+        self, client: httpx.AsyncClient, cik: str, accession: str, accession_no_dashes: str
+    ) -> str | None:
+        """Fetch the filing index and find the primary document URL."""
+        index_url = f"{self.ARCHIVES_URL}/{cik}/{accession_no_dashes}/{accession}-index.json"
+        try:
+            async with _semaphore:
+                resp = await client.get(index_url)
+            if resp.status_code != 200:
+                return None
+            index_data = resp.json()
+            directory = index_data.get("directory", {})
+            items = directory.get("item", [])
+
+            # Find the primary document (largest .htm file, or first .htm)
+            htm_items = [
+                i for i in items
+                if i.get("name", "").lower().endswith((".htm", ".html"))
+                and "index" not in i.get("name", "").lower()
+            ]
+            if not htm_items:
+                return None
+
+            # Sort by size descending, pick largest
+            htm_items.sort(key=lambda x: int(x.get("size", 0)), reverse=True)
+            primary_name = htm_items[0]["name"]
+            return f"{self.ARCHIVES_URL}/{cik}/{accession_no_dashes}/{primary_name}"
+        except Exception as e:
+            logger.warning(f"Failed to resolve primary doc for {accession}: {e}")
+            return None
 
     async def _download_filing(self, client: httpx.AsyncClient, url: str) -> str | None:
         """Download the text content of a filing."""
